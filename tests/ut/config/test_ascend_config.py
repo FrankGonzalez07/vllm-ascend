@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from vllm import envs
 from vllm.config import DeviceConfig, KernelConfig, KVTransferConfig
 from vllm.config import VllmConfig as _VllmConfig
@@ -1327,11 +1327,25 @@ class TestAscendConfig(TestBase):
         self.assertTrue(cfg.enable_static_kernel)
         self.assertFalse(cfg.enable_super_kernel)
 
+        cfg = AscendCompilationConfig(enable_static_kernel=True, enable_super_kernel=True)
+        self.assertTrue(cfg.enable_static_kernel)
+        self.assertTrue(cfg.enable_super_kernel)
+
         cfg = AscendCompilationConfig(enable_static_kernel="true")
         self.assertTrue(cfg.enable_super_kernel)
 
         cfg = AscendCompilationConfig()
         self.assertFalse(cfg.enable_static_kernel)
+        self.assertFalse(cfg.enable_super_kernel)
+
+        # Dict construction (additional_config path) must inherit the same way.
+        adapter = TypeAdapter(AscendCompilationConfig)
+        cfg = adapter.validate_python({"enable_static_kernel": True})
+        self.assertTrue(cfg.enable_static_kernel)
+        self.assertTrue(cfg.enable_super_kernel)
+
+        cfg = adapter.validate_python({"enable_static_kernel": True, "enable_super_kernel": False})
+        self.assertTrue(cfg.enable_static_kernel)
         self.assertFalse(cfg.enable_super_kernel)
 
     @patch(
@@ -1341,6 +1355,59 @@ class TestAscendConfig(TestBase):
     def test_ascend_compilation_config_rejects_super_kernel_without_static_kernel(self, _mock_profile):
         with self.assertRaisesRegex(ValueError, "Super kernel generation requires static kernel to be enabled"):
             AscendCompilationConfig(enable_static_kernel=False, enable_super_kernel=True)
+
+        with self.assertRaisesRegex(ValueError, "Super kernel generation requires static kernel to be enabled"):
+            TypeAdapter(AscendCompilationConfig).validate_python(
+                {"enable_static_kernel": False, "enable_super_kernel": True}
+            )
+
+    @patch("vllm_ascend.ascend_config.logger.warning")
+    @patch(
+        "vllm_ascend.device.hardware_profile.get_current_hardware_profile",
+        return_value=get_hardware_profile(AscendDeviceType._310P),
+    )
+    def test_ascend_compilation_config_downgrades_without_npugraph_ex(self, _mock_profile, mock_warning):
+        """Hardware without NPUGRAPH_EX forces the three compilation flags off.
+
+        Pins AscendCompilationConfig's after-validator directly (not via
+        init_ascend_config): default npugraph_ex is disabled with a warning,
+        already-false flags stay quiet, and all three requested flags emit
+        their matching disable warnings.
+        """
+        npugraph_msg = "Disabling npugraph_ex for the current hardware profile."
+        static_msg = "Disabling static kernel compilation for the current hardware profile."
+        super_msg = "Disabling SuperKernel for the current hardware profile."
+
+        cases: tuple[tuple[str, dict[str, bool], tuple[str, ...]], ...] = (
+            ("defaults", {}, (npugraph_msg,)),
+            (
+                "all_requested",
+                {
+                    "enable_npugraph_ex": True,
+                    "enable_static_kernel": True,
+                    "enable_super_kernel": True,
+                },
+                (npugraph_msg, static_msg, super_msg),
+            ),
+            (
+                "already_disabled",
+                {
+                    "enable_npugraph_ex": False,
+                    "enable_static_kernel": False,
+                    "enable_super_kernel": False,
+                },
+                (),
+            ),
+        )
+        for name, kwargs, expected_warnings in cases:
+            with self.subTest(case=name):
+                mock_warning.reset_mock()
+                cfg = AscendCompilationConfig(**kwargs)
+                self.assertFalse(cfg.enable_npugraph_ex)
+                self.assertFalse(cfg.enable_static_kernel)
+                self.assertFalse(cfg.enable_super_kernel)
+                warning_messages = [call.args[0] for call in mock_warning.call_args_list]
+                self.assertEqual(warning_messages, list(expected_warnings))
 
     @_clean_up_ascend_config
     @patch("vllm_ascend.platform.NPUPlatform.check_and_update_config")

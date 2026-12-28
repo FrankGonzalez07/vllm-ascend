@@ -377,6 +377,15 @@ presets:
       label: "vLLM Ascend DeepSeek-V4-Flash tutorial"
       href: "https://docs.vllm.ai/projects/ascend/en/latest/tutorials/models/DeepSeek-V4-Flash.html"
       key: dsv4-a3-w8a8
+    # Single-node still builds HCCL across the 16 local dies. Mirror the A3 PD
+    # preset's NIC placeholders so Serve / docker run pin the business NIC when
+    # the hostname does not resolve to it (vllm-ascend#28006).
+    env:
+      HCCL_IF_IP: $NODE_IP
+      VLLM_HOST_IP: $NODE_IP
+      HCCL_SOCKET_IFNAME: $IFACE_NAME
+      GLOO_SOCKET_IFNAME: $IFACE_NAME
+      TP_SOCKET_IFNAME: $IFACE_NAME
   ascend_a3_w8a8_pd:
     label: "A3 W8A8 1P1D"
     hardware: ascend_910c

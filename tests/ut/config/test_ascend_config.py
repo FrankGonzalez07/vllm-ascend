@@ -1378,7 +1378,7 @@ class TestAscendConfig(TestBase):
         static_msg = "Disabling static kernel compilation for the current hardware profile."
         super_msg = "Disabling SuperKernel for the current hardware profile."
 
-        cases = (
+        cases: tuple[tuple[str, dict[str, bool], tuple[str, ...]], ...] = (
             ("defaults", {}, (npugraph_msg,)),
             (
                 "all_requested",

@@ -52,12 +52,12 @@ Each multi-node case is described by a YAML config under
 | `benchmarks` | Benchmark keys (e.g. `acc`) with a `case_type` (`accuracy` / `performance`) and benchmark settings consumed by AISBench. |
 | `cluster_hosts` | Top-level list of node IPs, only needed for non-Kubernetes runs (see [Running multi-node tests locally](#run-multi-node-tests-locally)). |
 
-The following example is the real `tests/SIT/cases/models/configs/DeepSeek/DeepSeek-V3.yaml`,
+The following example is the real `tests/SIT/cases/models/configs/GLM/GLM5_3-W8A8-A3-dual-nodes.yaml`,
 trimmed to the fields most cases need:
 
 ```yaml
-test_name: "test DeepSeek-V3 disaggregated_prefill"
-model: "vllm-ascend/DeepSeek-V3-W8A8"
+test_name: "double-node-GLM-5.3-w8a8c8-A3"
+model: "Eco-Tech/GLM-5.3-w8a8c8"
 num_nodes: 2
 npu_per_node: 16
 dp_load_balancing: internal
@@ -65,40 +65,33 @@ env_common: &env_common
   VLLM_USE_MODELSCOPE: true
   OMP_PROC_BIND: false
   OMP_NUM_THREADS: 1
-  HCCL_BUFFSIZE: 1024
-  SERVER_PORT: 8080
-disaggregated_prefill:
-  enabled: true
-  # node index(a list) which meet all the conditions:
-  #  - prefiller
-  #  - no headless(have api server)
-  prefiller_host_index: [0]
-  # node index(a list) which meet all the conditions:
-  #  - decoder
-  decoder_host_index: [1]
+  HCCL_BUFFSIZE: 768
+  SERVER_PORT: 8077
 deployment:
   - envs:
       <<: *env_common
     server_cmd: >
-      vllm serve "vllm-ascend/DeepSeek-V3-W8A8"
+      vllm serve Eco-Tech/GLM-5.3-w8a8c8
       --host 0.0.0.0 --port $SERVER_PORT
       # ... the full vllm serve flags, just like you run locally
   - envs:
       <<: *env_common
     server_cmd: >
-      vllm serve "vllm-ascend/DeepSeek-V3-W8A8"
-      --host 0.0.0.0 --port $SERVER_PORT
-      # ... the decoder-side flags
+      vllm serve Eco-Tech/GLM-5.3-w8a8c8
+      --headless
+      # ... the worker-side flags
 benchmarks:
-  acc:
+  acc_GPQA:
     case_type: accuracy
-    dataset_path: vllm-ascend/gsm8k-lite
+    dataset_path: vllm-ascend/gpqa
     request_conf: vllm_api_general_chat
-    dataset_conf: gsm8k/gsm8k_gen_0_shot_cot_chat_prompt
-    max_out_len: 4096
-    batch_size: 512
-    baseline: 95
-    threshold: 10
+    dataset_conf: gpqa/gpqa_gen_0_shot_cot_chat_prompt
+    max_out_len: 65536
+    temperature: 1.0
+    top_p: 0.95
+    batch_size: 32
+    baseline: 91.92
+    threshold: 5
 ```
 
 ## Adding a multi-node test case
@@ -189,9 +182,9 @@ This section assumes that you already have a [Kubernetes](https://kubernetes.io/
                 image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/vllm-ascend:nightly-a3
                 env:
                   - name: CONFIG_YAML_PATH
-                    value: DeepSeek-V3.yaml
+                    value: GLM5_3-W8A8-A3-dual-nodes.yaml
                   - name: CONFIG_BASE_PATH
-                    value: tests/SIT/cases/models/configs/DeepSeek
+                    value: tests/SIT/cases/models/configs/GLM
                   - name: WORKSPACE
                     value: "/vllm-workspace"
                   - name: FAIL_TAG
@@ -244,9 +237,9 @@ This section assumes that you already have a [Kubernetes](https://kubernetes.io/
                 image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/vllm-ascend:nightly-a3
                 env:
                   - name: CONFIG_YAML_PATH
-                    value: DeepSeek-V3.yaml
+                    value: GLM5_3-W8A8-A3-dual-nodes.yaml
                   - name: CONFIG_BASE_PATH
-                    value: tests/SIT/cases/models/configs/DeepSeek
+                    value: tests/SIT/cases/models/configs/GLM
                   - name: WORKSPACE
                     value: "/vllm-workspace"
                   - name: FAIL_TAG
@@ -355,7 +348,7 @@ hosts are part of a committed test environment.
 Edit the internal DP config you want to run, for example:
 
 ```text
-tests/SIT/cases/models/configs/DeepSeek/DeepSeek-V3.yaml
+tests/SIT/cases/models/configs/GLM/GLM5_3-W8A8-A3-dual-nodes.yaml
 ```
 
 Add `cluster_hosts` as a top-level field, for example near `num_nodes` and
@@ -402,8 +395,8 @@ On node 1:
 ```bash
 export WORKSPACE=/vllm-workspace
 export IS_PR_TEST=false
-export CONFIG_YAML_PATH=DeepSeek-V3.yaml
-export CONFIG_BASE_PATH=tests/SIT/cases/models/configs/DeepSeek
+export CONFIG_YAML_PATH=GLM5_3-W8A8-A3-dual-nodes.yaml
+export CONFIG_BASE_PATH=tests/SIT/cases/models/configs/GLM
 export LWS_WORKER_INDEX=1
 
 cd $WORKSPACE/vllm-ascend
@@ -415,8 +408,8 @@ On node 0:
 ```bash
 export WORKSPACE=/vllm-workspace
 export IS_PR_TEST=false
-export CONFIG_YAML_PATH=DeepSeek-V3.yaml
-export CONFIG_BASE_PATH=tests/SIT/cases/models/configs/DeepSeek
+export CONFIG_YAML_PATH=GLM5_3-W8A8-A3-dual-nodes.yaml
+export CONFIG_BASE_PATH=tests/SIT/cases/models/configs/GLM
 export LWS_WORKER_INDEX=0
 
 cd $WORKSPACE/vllm-ascend
@@ -437,7 +430,7 @@ $LOG_PREFIX/node_<LWS_WORKER_INDEX>_plogs/
 Edit the external DP config you want to run. For example:
 
 ```text
-tests/SIT/cases/models/configs/GLM/GLM5_1-W8A8-EP-external.yaml
+tests/SIT/cases/models/configs/GLM/GLM-5.2-W8A8C8-layerwise-PD.yaml
 ```
 
 Add `cluster_hosts` as a top-level field, for example near `num_nodes` and
@@ -482,7 +475,7 @@ family directory containing the config. The config's `dp_load_balancing` field
 selects `external_dp/runner.py`.
 
 Then start non-master nodes first, and start node 0 last. The following example
-uses `GLM5_1-W8A8-EP-external.yaml`, which is a 4-node disaggregated prefill
+uses `GLM-5.2-W8A8C8-layerwise-PD.yaml`, which is a 4-node disaggregated prefill
 case.
 
 On node 1, node 2, and node 3, set the matching `LWS_WORKER_INDEX`:
@@ -491,7 +484,7 @@ On node 1, node 2, and node 3, set the matching `LWS_WORKER_INDEX`:
 export WORKSPACE=/vllm-workspace
 export IS_PR_TEST=false
 export CONFIG_BASE_PATH=tests/SIT/cases/models/configs/GLM
-export CONFIG_YAML_PATH=GLM5_1-W8A8-EP-external.yaml
+export CONFIG_YAML_PATH=GLM-5.2-W8A8C8-layerwise-PD.yaml
 export LWS_WORKER_INDEX=1  # Use 2 on node 2, and 3 on node 3.
 
 cd $WORKSPACE/vllm-ascend
@@ -504,14 +497,14 @@ On node 0:
 export WORKSPACE=/vllm-workspace
 export IS_PR_TEST=false
 export CONFIG_BASE_PATH=tests/SIT/cases/models/configs/GLM
-export CONFIG_YAML_PATH=GLM5_1-W8A8-EP-external.yaml
+export CONFIG_YAML_PATH=GLM-5.2-W8A8C8-layerwise-PD.yaml
 export LWS_WORKER_INDEX=0
 
 cd $WORKSPACE/vllm-ascend
 bash tests/e2e/common/multi_node/run.sh
 ```
 
-For `GLM5_1-W8A8-EP-external.yaml`, node 0 and node 1 start prefiller ranks,
+For `GLM-5.2-W8A8C8-layerwise-PD.yaml`, node 0 and node 1 start prefiller ranks,
 node 2 and node 3 start decoder ranks, and node 0 also starts the proxy and
 benchmark.
 

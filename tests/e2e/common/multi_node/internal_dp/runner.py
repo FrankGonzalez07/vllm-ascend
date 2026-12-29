@@ -88,7 +88,7 @@ def _extract_features(server_cmd: list[str] | str, envs: dict[str, Any]) -> list
     for config_key, feature_name in _FEATURE_CONFIGS.items():
         if additional.get(config_key):
             features.append(feature_name)
-    if additional.get("enable_weight_nz_layout"):
+    if additional.get("weight_nz_mode", 0) != 0:
         features.append("weight_nz_layout")
     tc = additional.get("torchair_graph_config") or {}
     if isinstance(tc, dict) and tc.get("enabled"):

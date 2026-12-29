@@ -118,7 +118,7 @@ References: [Triton JIT API](https://triton-lang.org/main/python-api/generated/t
 From the repository root, run the override contract tests:
 
 ```bash
-TORCH_DEVICE_BACKEND_AUTOLOAD=0 pytest -sv tests/ut/test_triton_kernel_overrides.py
+TORCH_DEVICE_BACKEND_AUTOLOAD=0 pytest -sv tests/ut/ops/test_triton_kernel_overrides.py
 ```
 
 The override table must import without initializing the NPU.
